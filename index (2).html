@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <title>Memory Master + Sound</title>
+    <style>
+        body {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            height: 100vh; margin: 0; background: #0f0c29;
+            background: linear-gradient(to bottom, #24243e, #302b63, #0f0c29);
+            color: white; font-family: 'Segoe UI', sans-serif;
+        }
+        h1 { margin-bottom: 10px; text-shadow: 0 0 15px #00d2ff; letter-spacing: 2px; }
+        #status { font-size: 1.5rem; margin-bottom: 25px; height: 35px; color: #00d2ff; }
+        .game-container { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .btn {
+            width: 150px; height: 150px; border-radius: 25px; border: none;
+            cursor: pointer; display: flex; align-items: center; justify-content: center;
+            font-size: 1.8rem; font-weight: bold; transition: 0.1s;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5); position: relative;
+        }
+        /* Кольори та неонове світіння */
+        #A { background: #ff4757; color: #4b0d13; --glow: #ff4757; }
+        #S { background: #2ed573; color: #0d4b24; --glow: #2ed573; }
+        #D { background: #1e90ff; color: #073461; --glow: #1e90ff; }
+        #F { background: #ffa502; color: #5a3a01; --glow: #ffa502; }
+
+        .btn:active, .btn.active {
+            transform: scale(0.92);
+            filter: brightness(1.3);
+            box-shadow: 0 0 50px var(--glow);
+        }
+        #start-btn {
+            margin-top: 40px; padding: 12px 40px; font-size: 1.3rem;
+            background: #00d2ff; color: #0f0c29; border: none;
+            border-radius: 50px; cursor: pointer; font-weight: bold;
+            transition: 0.3s; box-shadow: 0 0 20px rgba(0, 210, 255, 0.4);
+        }
+        #start-btn:hover { transform: translateY(-3px); box-shadow: 0 0 30px rgba(0, 210, 255, 0.6); }
+    </style>
+</head>
+<body>
+
+    <h1>MEMORY MASTER</h1>
+    <div id="status">Готові перевірити пам'ять?</div>
+    
+    <div class="game-container">
+        <div class="btn" id="A" onmousedown="handleInput('A')">Ф / A</div>
+        <div class="btn" id="S" onmousedown="handleInput('S')">І / S</div>
+        <div class="btn" id="D" onmousedown="handleInput('D')">В / D</div>
+        <div class="btn" id="F" onmousedown="handleInput('F')">А / F</div>
+    </div>
+
+    <button id="start-btn" onclick="startGame()">ПОЧАТИ ГРУ</button>
+
+    <script>
+        let sequence = [];
+        let userSequence = [];
+        let level = 0;
+        let isWaiting = false;
+
+        // Налаштування звуку (Web Audio API)
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const frequencies = { 'A': 261.6, 'S': 329.6, 'D': 392.0, 'F': 523.3 }; // Ноти До, Мі, Соль, До
+
+        function playTone(freq) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'triangle'; // М'який приємний звук
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            
+            gain.gain.setValueAtTime(0.5, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+            
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.4);
+        }
+
+        const buttons = {
+            'A': document.getElementById('A'),
+            'S': document.getElementById('S'),
+            'D': document.getElementById('D'),
+            'F': document.getElementById('F')
+        };
+
+        const keyMap = {
+            'a': 'A', 's': 'S', 'd': 'D', 'f': 'F',
+            'ф': 'A', 'і': 'S', 'в': 'D', 'а': 'F'
+        };
+
+        document.addEventListener('keydown', (e) => {
+            const key = e.key.toLowerCase();
+            if (keyMap[key]) handleInput(keyMap[key]);
+        });
+
+        function startGame() {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            sequence = [];
+            level = 0;
+            document.getElementById('start-btn').style.visibility = 'hidden';
+            nextLevel();
+        }
+
+        function nextLevel() {
+            userSequence = [];
+            level++;
+            document.getElementById('status').innerText = `Рівень: ${level}`;
+            const keys = ['A', 'S', 'D', 'F'];
+            sequence.push(keys[Math.floor(Math.random() * keys.length)]);
+            setTimeout(playSequence, 600);
+        }
+
+        async function playSequence() {
+            isWaiting = false;
+            for (let key of sequence) {
+                await flash(key);
+                await new Promise(r => setTimeout(r, 150));
+            }
+            isWaiting = true;
+        }
+
+        function flash(key) {
+            return new Promise(resolve => {
+                buttons[key].classList.add('active');
+                playTone(frequencies[key]);
+                setTimeout(() => {
+                    buttons[key].classList.remove('active');
+                    resolve();
+                }, 350);
+            });
+        }
+
+        function handleInput(key) {
+            if (!isWaiting) return;
+
+            flash(key);
+            userSequence.push(key);
+
+            const i = userSequence.length - 1;
+            if (userSequence[i] !== sequence[i]) {
+                gameOver();
+                return;
+            }
+
+            if (userSequence.length === sequence.length) {
+                isWaiting = false;
+                setTimeout(nextLevel, 1000);
+            }
+        }
+
+        function gameOver() {
+            // Звук програшу
+            playTone(150); 
+            document.getElementById('status').innerText = `Помилка! Твій рахунок: ${level - 1}`;
+            document.getElementById('start-btn').style.visibility = 'visible';
+            document.getElementById('start-btn').innerText = 'СПРОБУВАТИ ЩЕ РАЗ';
+            isWaiting = false;
+        }
+    </script>
+</body>
+</html>
